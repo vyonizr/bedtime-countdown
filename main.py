@@ -1,0 +1,406 @@
+#!/usr/bin/env python3
+"""
+Bedtime Countdown Widget
+========================
+A minimal, always-on-top countdown widget showing remaining time
+until the user's target bedtime.
+
+Requirements:
+    pip install PyQt5
+
+Usage:
+    python bedtime_countdown.py
+"""
+
+import os
+import sys
+from datetime import datetime, timedelta
+from datetime import time as dt_time
+
+from PyQt5.QtCore import QRect, QSettings, Qt, QTime, QTimer
+from PyQt5.QtGui import (
+    QBrush,
+    QColor,
+    QFont,
+    QIcon,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+)
+from PyQt5.QtWidgets import (
+    QAction,
+    QApplication,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QLabel,
+    QMenu,
+    QSystemTrayIcon,
+    QTimeEdit,
+    QVBoxLayout,
+    QWidget,
+)
+
+# =====================================================================
+#  Countdown Widget
+# =====================================================================
+
+
+class BedtimeCountdownWidget(QWidget):
+    """Frameless, always-on-top, semi-transparent countdown display."""
+
+    # --- Layout -------------------------------------------------------
+    WIDGET_WIDTH = 120
+    WIDGET_HEIGHT = 45
+    MARGIN = 20
+    BORDER_RADIUS = 6
+
+    # --- Colours ------------------------------------------------------
+    NORMAL_COLOR = QColor("#000000")
+    WARNING_COLOR = QColor("#FFB300")
+    EXPIRED_COLOR = QColor("#FF0000")
+    BG_COLOR = QColor(255, 255, 255, 180)  # white, alpha ≈ 180
+
+    # --- Behaviour ----------------------------------------------------
+    WARNING_THRESHOLD_MINUTES = 30
+    TIMER_INTERVAL_MS = 1000
+
+    # --- Font ---------------------------------------------------------
+    FONT_FAMILY = "Segoe UI"
+    FONT_SIZE = 16
+
+    # ------------------------------------------------------------------
+    #  Construction
+    # ------------------------------------------------------------------
+
+    def __init__(self, settings: QSettings, parent=None):
+        super().__init__(parent)
+        self.settings = settings
+        self.bedtime = self._load_bedtime()
+
+        # Internal display state
+        self._drag_offset = None
+        self._display_text = "0:00"
+        self._current_color = self.NORMAL_COLOR
+
+        self._font = QFont(self.FONT_FAMILY, self.FONT_SIZE)
+        self._font.setBold(True)
+
+        self._setup_window()
+        self._position_widget()
+        self._setup_timer()
+        self._update_display()
+
+    def _setup_window(self):
+        """Frameless · always-on-top · no taskbar entry · translucent."""
+        self.setWindowFlags(
+            Qt.FramelessWindowHint
+            | Qt.WindowStaysOnTopHint
+            | Qt.Tool  # keeps it out of the taskbar
+        )
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setFixedSize(self.WIDGET_WIDTH, self.WIDGET_HEIGHT)
+
+    def _position_widget(self):
+        """Bottom-right corner of the primary screen, 20 px margin."""
+        screen = QApplication.primaryScreen()
+        geo = screen.availableGeometry() if screen else QRect(0, 0, 1920, 1080)
+
+        x = geo.right() - self.WIDGET_WIDTH - self.MARGIN
+        y = geo.bottom() - self.WIDGET_HEIGHT - self.MARGIN
+        self.move(x, y)
+
+    def _setup_timer(self):
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._update_display)
+        self._timer.start(self.TIMER_INTERVAL_MS)
+
+    # ------------------------------------------------------------------
+    #  Settings I/O
+    # ------------------------------------------------------------------
+
+    def _load_bedtime(self) -> dt_time:
+        """Read bedtime from QSettings; default 23:00."""
+        time_str = self.settings.value("bedtime", "23:00", type=str)
+        try:
+            h, m = map(int, time_str.split(":"))
+            return dt_time(h, m)
+        except (ValueError, AttributeError):
+            return dt_time(23, 0)
+
+    def set_bedtime(self, bedtime: dt_time):
+        """Persist and apply a new bedtime."""
+        self.bedtime = bedtime
+        self.settings.setValue("bedtime", f"{bedtime.hour:02d}:{bedtime.minute:02d}")
+        self._update_display()
+
+    # ------------------------------------------------------------------
+    #  Countdown logic
+    # ------------------------------------------------------------------
+
+    def _get_remaining(self):
+        """
+        Returns (timedelta, is_expired).
+
+        At / past bedtime → (0, True)
+        Before bedtime    → (bedtime_today − now, False)
+
+        Midnight reset works naturally: once the calendar day rolls over,
+        ``bedtime_today`` is recalculated for the *new* day, so the
+        countdown restarts automatically.
+        """
+        now = datetime.now()
+        bedtime_today = datetime.combine(now.date(), self.bedtime)
+
+        if now < bedtime_today:
+            return bedtime_today - now, False
+        return timedelta(0), True
+
+    def _update_display(self):
+        """Recompute remaining time, choose colour, trigger repaint."""
+        remaining, expired = self._get_remaining()
+
+        total_seconds = int(remaining.total_seconds())
+        hours = total_seconds // 3600
+        minutes = (total_seconds % 3600) // 60
+
+        if expired:
+            self._display_text = "0:00"
+            self._current_color = self.EXPIRED_COLOR
+        else:
+            self._display_text = f"{hours}:{minutes:02d}"  # h:mm
+            if total_seconds < self.WARNING_THRESHOLD_MINUTES * 60:
+                self._current_color = self.WARNING_COLOR  # amber
+            else:
+                self._current_color = self.NORMAL_COLOR  # black
+
+        self.update()  # schedule paintEvent
+
+    # ------------------------------------------------------------------
+    #  Painting
+    # ------------------------------------------------------------------
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.TextAntialiasing)
+
+        # Translucent rounded-rect background
+        rect = self.rect()
+        path = QPainterPath()
+        path.addRoundedRect(
+            0, 0, rect.width(), rect.height(), self.BORDER_RADIUS, self.BORDER_RADIUS
+        )
+        painter.fillPath(path, self.BG_COLOR)
+
+        # Centred bold text
+        painter.setFont(self._font)
+        painter.setPen(QPen(self._current_color))
+        painter.drawText(rect, Qt.AlignCenter, self._display_text)
+        painter.end()
+
+    # ------------------------------------------------------------------
+    #  Optional drag (F2.5)
+    # ------------------------------------------------------------------
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self._drag_offset = event.globalPos() - self.frameGeometry().topLeft()
+            event.accept()
+
+    def mouseMoveEvent(self, event):
+        if self._drag_offset is not None and event.buttons() & Qt.LeftButton:
+            self.move(event.globalPos() - self._drag_offset)
+            event.accept()
+
+    def mouseReleaseEvent(self, event):
+        self._drag_offset = None
+        event.accept()
+
+
+# =====================================================================
+#  Settings Dialog
+# =====================================================================
+
+
+class SettingsDialog(QDialog):
+    """Modal dialog with a single HH:mm time picker."""
+
+    def __init__(self, current_bedtime: dt_time, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Bedtime Settings")
+        self.setFixedSize(300, 160)
+
+        layout = QVBoxLayout(self)
+
+        layout.addWidget(QLabel("Set your target bedtime:"))
+
+        self.time_edit = QTimeEdit()
+        self.time_edit.setDisplayFormat("HH:mm")
+        self.time_edit.setTime(QTime(current_bedtime.hour, current_bedtime.minute))
+
+        form = QFormLayout()
+        form.addRow("Bedtime:", self.time_edit)
+        layout.addLayout(form)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def get_bedtime(self) -> dt_time:
+        t = self.time_edit.time()
+        return dt_time(t.hour(), t.minute())
+
+
+# =====================================================================
+#  Application (tray + widget orchestration)
+# =====================================================================
+
+
+class BedtimeApp:
+    """Wires together the system-tray icon and the countdown widget."""
+
+    def __init__(self):
+        self.app = QApplication(sys.argv)
+        self.app.setApplicationName("BedtimeCountdown")
+        self.app.setOrganizationName("BedtimeCountdown")
+        self.app.setQuitOnLastWindowClosed(False)  # survive in tray
+
+        self.settings = QSettings("BedtimeCountdown", "BedtimeCountdown")
+
+        self._setup_tray()
+        self._setup_widget()
+
+    # ------------------------------------------------------------------
+    #  Tray icon
+    # ------------------------------------------------------------------
+
+    def _create_clock_icon(self) -> QIcon:
+        """Draw a simple clock-face icon at runtime (fallback)."""
+        size = 64
+        pm = QPixmap(size, size)
+        pm.fill(Qt.transparent)
+
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+
+        # Face
+        p.setBrush(QBrush(QColor(245, 245, 245)))
+        p.setPen(QPen(QColor(60, 60, 60), 2))
+        p.drawEllipse(6, 6, size - 12, size - 12)
+
+        # Hour markers (12 · 3 · 6 · 9)
+        cx = cy = size // 2
+        p.setPen(QPen(QColor(60, 60, 60), 2))
+        p.drawLine(cx, 10, cx, 14)
+        p.drawLine(size - 10, cy, size - 14, cy)
+        p.drawLine(cx, size - 10, cx, size - 14)
+        p.drawLine(10, cy, 14, cy)
+
+        # Hands — classic 10:10
+        p.setPen(QPen(QColor(60, 60, 60), 3, Qt.SolidLine, Qt.RoundCap))
+        p.drawLine(cx, cy, cx - 9, cy - 9)  # hour hand
+        p.drawLine(cx, cy, cx + 9, cy - 9)  # minute hand
+
+        # Centre dot
+        p.setBrush(QBrush(QColor(60, 60, 60)))
+        p.setPen(Qt.NoPen)
+        p.drawEllipse(cx - 3, cy - 3, 6, 6)
+
+        p.end()
+        return QIcon(pm)
+
+    def _load_icon(self) -> QIcon:
+        """Try sleep_icon.png / .ico, else generate a clock icon."""
+        app_dir = os.path.dirname(os.path.abspath(__file__))
+        for fname in ("sleep_icon.png", "sleep_icon.ico"):
+            path = os.path.join(app_dir, fname)
+            if os.path.exists(path):
+                icon = QIcon(path)
+                if not icon.isNull():
+                    return icon
+        return self._create_clock_icon()
+
+    def _setup_tray(self):
+        self.tray = QSystemTrayIcon(self.app)
+        self.tray.setIcon(self._load_icon())
+        self.tray.setToolTip("Bedtime Countdown — double-click to toggle")
+
+        menu = QMenu()
+
+        act_settings = QAction("Settings…", menu)
+        act_settings.triggered.connect(self._open_settings)
+        menu.addAction(act_settings)
+
+        menu.addSeparator()
+
+        act_exit = QAction("Exit", menu)
+        act_exit.triggered.connect(self._quit)
+        menu.addAction(act_exit)
+
+        self.tray.setContextMenu(menu)
+        self.tray.activated.connect(self._on_tray_activated)
+        self.tray.show()
+
+    # ------------------------------------------------------------------
+    #  Tray callbacks
+    # ------------------------------------------------------------------
+
+    def _on_tray_activated(self, reason):
+        """Double-click toggles widget visibility (F3.2)."""
+        if reason == QSystemTrayIcon.DoubleClick:
+            self.widget.hide() if self.widget.isVisible() else self.widget.show()
+
+    # ------------------------------------------------------------------
+    #  Widget
+    # ------------------------------------------------------------------
+
+    def _setup_widget(self):
+        self.widget = BedtimeCountdownWidget(self.settings)
+        self.widget.show()  # F5.3 — start visible
+
+    # ------------------------------------------------------------------
+    #  Settings dialog
+    # ------------------------------------------------------------------
+
+    def _open_settings(self):
+        dialog = SettingsDialog(self.widget.bedtime)
+
+        # Centre on screen
+        screen = QApplication.primaryScreen()
+        if screen:
+            g = screen.availableGeometry()
+            dialog.move(
+                g.center().x() - dialog.width() // 2,
+                g.center().y() - dialog.height() // 2,
+            )
+
+        if dialog.exec_() == QDialog.Accepted:
+            self.widget.set_bedtime(dialog.get_bedtime())
+
+    # ------------------------------------------------------------------
+    #  Lifecycle
+    # ------------------------------------------------------------------
+
+    def _quit(self):
+        self.tray.hide()
+        self.app.quit()
+
+    def run(self) -> int:
+        return self.app.exec_()
+
+
+# =====================================================================
+#  Entry point
+# =====================================================================
+
+
+def main():
+    app = BedtimeApp()
+    sys.exit(app.run())
+
+
+if __name__ == "__main__":
+    main()
