@@ -4,4 +4,6 @@ version = "0.1.0"
 description = "A minimal countdown timer for bedtime"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "PyQt5>=5.15",
+]
