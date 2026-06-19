@@ -31,6 +31,7 @@ from PyQt5.QtGui import (
 from PyQt5.QtWidgets import (
     QAction,
     QApplication,
+    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
@@ -52,6 +53,7 @@ class BedtimeCountdownWidget(QWidget):
 
     # --- Layout -------------------------------------------------------
     WIDGET_WIDTH = 120
+    WIDGET_WIDTH_SECONDS = 155
     WIDGET_HEIGHT = 45
     MARGIN = 20
     BORDER_RADIUS = 6
@@ -78,6 +80,7 @@ class BedtimeCountdownWidget(QWidget):
         super().__init__(parent)
         self.settings = settings
         self.bedtime = self._load_bedtime()
+        self.show_seconds = self._load_show_seconds()
 
         # Internal display state
         self._drag_offset = None
@@ -88,6 +91,7 @@ class BedtimeCountdownWidget(QWidget):
         self._font.setBold(True)
 
         self._setup_window()
+        self._apply_size()
         self._position_widget()
         self._setup_timer()
         self._update_display()
@@ -100,7 +104,11 @@ class BedtimeCountdownWidget(QWidget):
             | Qt.Tool  # keeps it out of the taskbar
         )
         self.setAttribute(Qt.WA_TranslucentBackground, True)
-        self.setFixedSize(self.WIDGET_WIDTH, self.WIDGET_HEIGHT)
+
+    def _apply_size(self):
+        """Resize the widget based on whether seconds are shown."""
+        width = self.WIDGET_WIDTH_SECONDS if self.show_seconds else self.WIDGET_WIDTH
+        self.setFixedSize(width, self.WIDGET_HEIGHT)
 
     def _position_widget(self):
         """Bottom-right corner of the primary screen, 20 px margin."""
@@ -129,10 +137,22 @@ class BedtimeCountdownWidget(QWidget):
         except (ValueError, AttributeError):
             return dt_time(23, 0)
 
+    def _load_show_seconds(self) -> bool:
+        """Read show_seconds from QSettings; default False."""
+        return self.settings.value("show_seconds", False, type=bool)
+
     def set_bedtime(self, bedtime: dt_time):
         """Persist and apply a new bedtime."""
         self.bedtime = bedtime
         self.settings.setValue("bedtime", f"{bedtime.hour:02d}:{bedtime.minute:02d}")
+        self._update_display()
+
+    def set_show_seconds(self, value: bool):
+        """Persist and apply the show_seconds preference."""
+        self.show_seconds = value
+        self.settings.setValue("show_seconds", value)
+        self._apply_size()
+        self._position_widget()
         self._update_display()
 
     # ------------------------------------------------------------------
@@ -164,12 +184,16 @@ class BedtimeCountdownWidget(QWidget):
         total_seconds = int(remaining.total_seconds())
         hours = total_seconds // 3600
         minutes = (total_seconds % 3600) // 60
+        seconds = total_seconds % 60
 
         if expired:
-            self._display_text = "0:00"
+            self._display_text = "0:00:00" if self.show_seconds else "0:00"
             self._current_color = self.EXPIRED_COLOR
         else:
-            self._display_text = f"{hours}:{minutes:02d}"  # h:mm
+            if self.show_seconds:
+                self._display_text = f"{hours}:{minutes:02d}:{seconds:02d}"
+            else:
+                self._display_text = f"{hours}:{minutes:02d}"
             if total_seconds < self.WARNING_THRESHOLD_MINUTES * 60:
                 self._current_color = self.WARNING_COLOR  # amber
             else:
@@ -225,12 +249,12 @@ class BedtimeCountdownWidget(QWidget):
 
 
 class SettingsDialog(QDialog):
-    """Modal dialog with a single HH:mm time picker."""
+    """Modal dialog with a time picker and a show-seconds toggle."""
 
-    def __init__(self, current_bedtime: dt_time, parent=None):
+    def __init__(self, current_bedtime: dt_time, show_seconds: bool, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Bedtime Settings")
-        self.setFixedSize(300, 160)
+        self.setFixedSize(300, 190)
 
         layout = QVBoxLayout(self)
 
@@ -240,8 +264,12 @@ class SettingsDialog(QDialog):
         self.time_edit.setDisplayFormat("HH:mm")
         self.time_edit.setTime(QTime(current_bedtime.hour, current_bedtime.minute))
 
+        self.seconds_checkbox = QCheckBox("Show seconds (h:mm:ss)")
+        self.seconds_checkbox.setChecked(show_seconds)
+
         form = QFormLayout()
         form.addRow("Bedtime:", self.time_edit)
+        form.addRow("Format:", self.seconds_checkbox)
         layout.addLayout(form)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -252,6 +280,9 @@ class SettingsDialog(QDialog):
     def get_bedtime(self) -> dt_time:
         t = self.time_edit.time()
         return dt_time(t.hour(), t.minute())
+
+    def get_show_seconds(self) -> bool:
+        return self.seconds_checkbox.isChecked()
 
 
 # =====================================================================
@@ -366,7 +397,7 @@ class BedtimeApp:
     # ------------------------------------------------------------------
 
     def _open_settings(self):
-        dialog = SettingsDialog(self.widget.bedtime)
+        dialog = SettingsDialog(self.widget.bedtime, self.widget.show_seconds)
 
         # Centre on screen
         screen = QApplication.primaryScreen()
@@ -379,6 +410,7 @@ class BedtimeApp:
 
         if dialog.exec_() == QDialog.Accepted:
             self.widget.set_bedtime(dialog.get_bedtime())
+            self.widget.set_show_seconds(dialog.get_show_seconds())
 
     # ------------------------------------------------------------------
     #  Lifecycle
