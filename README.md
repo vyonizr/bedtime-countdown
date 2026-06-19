@@ -26,9 +26,11 @@ The counter **resets automatically** at midnight — no restart needed.
 
 - **Always-on-top** frameless overlay — it never gets buried behind other windows
 - **Semi-transparent** background — unobtrusive but always readable
-- **Draggable** — click and drag it anywhere on screen
+- **Draggable** — click and drag it anywhere; position is remembered between sessions
 - **System tray icon** — double-click the tray icon to show/hide the widget
-- **Persistent settings** — your bedtime is saved between sessions via `QSettings`
+- **Persistent settings** — bedtime and widget position saved between sessions via `QSettings`
+- **Run on startup** — optional toggle in Settings to launch automatically with Windows
+- **Buildable to `.exe`** — PyInstaller included; runs without a terminal or Python install
 - **Zero external server** — runs entirely on your local machine
 
 ---
@@ -39,6 +41,7 @@ The counter **resets automatically** at midnight — no restart needed.
 |---|---|
 | Python | 3.11 or higher |
 | PyQt5 | 5.15 or higher |
+| PyInstaller | 6.0 or higher (for building `.exe`) |
 
 ---
 
@@ -79,18 +82,32 @@ uv pip install -r requirements.txt
 
 ## Usage
 
+### Option A — run from source
+
 ```bash
 python main.py
 ```
 
+The terminal returns immediately — the widget runs as a detached background process via `pythonw.exe`.
+
+### Option B — build a standalone `.exe`
+
+```bash
+pyinstaller --onefile --windowed --name BedtimeCountdown main.py
+```
+
+The built executable is placed in `dist\BedtimeCountdown.exe`. Double-click it to run — no terminal, no Python install required.
+
+> `build/`, `dist/`, and `*.spec` are excluded from git.
+
 The widget appears in the bottom-right corner of your screen. A clock icon appears in your system tray.
 
-### Changing your bedtime
+### Changing your bedtime / settings
 
 1. Right-click the **system tray icon**
 2. Click **Settings…**
-3. Pick your target bedtime using the time picker
-4. Click **OK** — the countdown updates immediately and the new time is saved
+3. Adjust bedtime, seconds display, or the **Run on startup** toggle
+4. Click **OK** — changes are applied and saved immediately
 
 ### Hiding / showing the widget
 
@@ -118,7 +135,7 @@ The app will automatically detect and use it.
 ```
 bedtime-countdown/
 ├── main.py                     # All application code
-├── requirements.txt            # PyQt5 dependency
+├── requirements.txt            # PyQt5 + PyInstaller dependencies
 ├── pyproject.toml              # Project metadata
 ├── installing-deps-with-uv.md  # Guide for using uv
 └── .python-version             # Pinned Python version (3.11)

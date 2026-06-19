@@ -13,6 +13,7 @@ Usage:
 """
 
 import os
+import subprocess
 import sys
 import winreg
 from datetime import datetime, timedelta
@@ -26,8 +27,15 @@ _STARTUP_REG_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 _STARTUP_APP_NAME = "BedtimeCountdown"
 
 
+def _pythonw() -> str:
+    """Return path to pythonw.exe alongside the current interpreter."""
+    return os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+
+
 def _startup_command() -> str:
-    return f'"{sys.executable}" "{os.path.abspath(__file__)}"'
+    pw = _pythonw()
+    exe = pw if os.path.exists(pw) else sys.executable
+    return f'"{exe}" "{os.path.abspath(__file__)}"'
 
 
 def is_startup_enabled() -> bool:
@@ -492,6 +500,19 @@ class BedtimeApp:
 
 
 def main():
+    # If launched from a console (python.exe), re-spawn under pythonw.exe so the
+    # widget keeps running after the terminal is closed.
+    if os.path.basename(sys.executable).lower() == "python.exe":
+        pw = _pythonw()
+        if os.path.exists(pw):
+            subprocess.Popen(
+                [pw, os.path.abspath(__file__)] + sys.argv[1:],
+                creationflags=subprocess.DETACHED_PROCESS
+                | subprocess.CREATE_NEW_PROCESS_GROUP,
+                close_fds=True,
+            )
+            sys.exit(0)
+
     app = BedtimeApp()
     sys.exit(app.run())
 
