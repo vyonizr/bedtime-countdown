@@ -14,8 +14,42 @@ Usage:
 
 import os
 import sys
+import winreg
 from datetime import datetime, timedelta
 from datetime import time as dt_time
+
+# =====================================================================
+#  Windows startup helpers
+# =====================================================================
+
+_STARTUP_REG_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+_STARTUP_APP_NAME = "BedtimeCountdown"
+
+
+def _startup_command() -> str:
+    return f'"{sys.executable}" "{os.path.abspath(__file__)}"'
+
+
+def is_startup_enabled() -> bool:
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _STARTUP_REG_KEY) as key:
+            value, _ = winreg.QueryValueEx(key, _STARTUP_APP_NAME)
+            return value == _startup_command()
+    except OSError:
+        return False
+
+
+def set_startup_enabled(enabled: bool) -> None:
+    with winreg.OpenKey(
+        winreg.HKEY_CURRENT_USER, _STARTUP_REG_KEY, 0, winreg.KEY_SET_VALUE
+    ) as key:
+        if enabled:
+            winreg.SetValueEx(key, _STARTUP_APP_NAME, 0, winreg.REG_SZ, _startup_command())
+        else:
+            try:
+                winreg.DeleteValue(key, _STARTUP_APP_NAME)
+            except FileNotFoundError:
+                pass
 
 from PyQt5.QtCore import QRect, QSettings, Qt, QTime, QTimer
 from PyQt5.QtGui import (
@@ -249,12 +283,18 @@ class BedtimeCountdownWidget(QWidget):
 
 
 class SettingsDialog(QDialog):
-    """Modal dialog with a time picker and a show-seconds toggle."""
+    """Modal dialog with a time picker, show-seconds toggle, and startup toggle."""
 
-    def __init__(self, current_bedtime: dt_time, show_seconds: bool, parent=None):
+    def __init__(
+        self,
+        current_bedtime: dt_time,
+        show_seconds: bool,
+        run_on_startup: bool,
+        parent=None,
+    ):
         super().__init__(parent)
         self.setWindowTitle("Bedtime Settings")
-        self.setFixedSize(300, 190)
+        self.setFixedSize(300, 220)
 
         layout = QVBoxLayout(self)
 
@@ -267,9 +307,13 @@ class SettingsDialog(QDialog):
         self.seconds_checkbox = QCheckBox("Show seconds (h:mm:ss)")
         self.seconds_checkbox.setChecked(show_seconds)
 
+        self.startup_checkbox = QCheckBox("Run on startup")
+        self.startup_checkbox.setChecked(run_on_startup)
+
         form = QFormLayout()
         form.addRow("Bedtime:", self.time_edit)
         form.addRow("Format:", self.seconds_checkbox)
+        form.addRow("System:", self.startup_checkbox)
         layout.addLayout(form)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -283,6 +327,9 @@ class SettingsDialog(QDialog):
 
     def get_show_seconds(self) -> bool:
         return self.seconds_checkbox.isChecked()
+
+    def get_run_on_startup(self) -> bool:
+        return self.startup_checkbox.isChecked()
 
 
 # =====================================================================
@@ -397,7 +444,11 @@ class BedtimeApp:
     # ------------------------------------------------------------------
 
     def _open_settings(self):
-        dialog = SettingsDialog(self.widget.bedtime, self.widget.show_seconds)
+        dialog = SettingsDialog(
+            self.widget.bedtime,
+            self.widget.show_seconds,
+            is_startup_enabled(),
+        )
 
         # Centre on screen
         screen = QApplication.primaryScreen()
@@ -411,6 +462,7 @@ class BedtimeApp:
         if dialog.exec_() == QDialog.Accepted:
             self.widget.set_bedtime(dialog.get_bedtime())
             self.widget.set_show_seconds(dialog.get_show_seconds())
+            set_startup_enabled(dialog.get_run_on_startup())
 
     # ------------------------------------------------------------------
     #  Lifecycle
