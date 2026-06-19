@@ -145,10 +145,16 @@ class BedtimeCountdownWidget(QWidget):
         self.setFixedSize(width, self.WIDGET_HEIGHT)
 
     def _position_widget(self):
-        """Bottom-right corner of the primary screen, 20 px margin."""
+        """Restore saved position, or default to bottom-right with 20 px margin."""
+        saved_x = self.settings.value("pos_x", None, type=int)
+        saved_y = self.settings.value("pos_y", None, type=int)
+
+        if saved_x is not None and saved_y is not None:
+            self.move(saved_x, saved_y)
+            return
+
         screen = QApplication.primaryScreen()
         geo = screen.availableGeometry() if screen else QRect(0, 0, 1920, 1080)
-
         x = geo.right() - self.WIDGET_WIDTH - self.MARGIN
         y = geo.bottom() - self.WIDGET_HEIGHT - self.MARGIN
         self.move(x, y)
@@ -273,6 +279,10 @@ class BedtimeCountdownWidget(QWidget):
             event.accept()
 
     def mouseReleaseEvent(self, event):
+        if self._drag_offset is not None:
+            pos = self.frameGeometry().topLeft()
+            self.settings.setValue("pos_x", pos.x())
+            self.settings.setValue("pos_y", pos.y())
         self._drag_offset = None
         event.accept()
 
