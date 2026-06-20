@@ -141,7 +141,6 @@ class StringLiteralFinder(ast.NodeVisitor):
 # ---------------------------------------------------------------------------
 
 ALLOWED_REGISTRY_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
-ALLOWED_REGISTRY_ROOT = "HKEY_CURRENT_USER"
 
 
 def check_registry_scope(source: str) -> list[str]:
