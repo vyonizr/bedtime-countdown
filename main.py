@@ -1,16 +1,4 @@
 #!/usr/bin/env python3
-"""
-Bedtime Countdown Widget
-========================
-A minimal, always-on-top countdown widget showing remaining time
-until the user's target bedtime.
-
-Requirements:
-    pip install PyQt5
-
-Usage:
-    python bedtime_countdown.py
-"""
 
 import os
 import subprocess
@@ -52,12 +40,15 @@ def set_startup_enabled(enabled: bool) -> None:
         winreg.HKEY_CURRENT_USER, _STARTUP_REG_KEY, 0, winreg.KEY_SET_VALUE
     ) as key:
         if enabled:
-            winreg.SetValueEx(key, _STARTUP_APP_NAME, 0, winreg.REG_SZ, _startup_command())
+            winreg.SetValueEx(
+                key, _STARTUP_APP_NAME, 0, winreg.REG_SZ, _startup_command()
+            )
         else:
             try:
                 winreg.DeleteValue(key, _STARTUP_APP_NAME)
             except FileNotFoundError:
                 pass
+
 
 from PyQt5.QtCore import QRect, QSettings, Qt, QTime, QTimer
 from PyQt5.QtGui import (
@@ -96,7 +87,7 @@ class BedtimeCountdownWidget(QWidget):
     # --- Layout -------------------------------------------------------
     WIDGET_WIDTH = 120
     WIDGET_WIDTH_SECONDS = 155
-    WIDGET_HEIGHT = 45
+    WIDGET_HEIGHT = 62
     MARGIN = 20
     BORDER_RADIUS = 6
 
@@ -113,6 +104,9 @@ class BedtimeCountdownWidget(QWidget):
     # --- Font ---------------------------------------------------------
     FONT_FAMILY = "Segoe UI"
     FONT_SIZE = 16
+    LABEL_FONT_SIZE = 8
+    LABEL_TEXT = "Sleep in"
+    LABEL_COLOR = QColor("#777777")
 
     # ------------------------------------------------------------------
     #  Construction
@@ -131,6 +125,7 @@ class BedtimeCountdownWidget(QWidget):
 
         self._font = QFont(self.FONT_FAMILY, self.FONT_SIZE)
         self._font.setBold(True)
+        self._label_font = QFont(self.FONT_FAMILY, self.LABEL_FONT_SIZE)
 
         self._setup_window()
         self._apply_size()
@@ -266,10 +261,20 @@ class BedtimeCountdownWidget(QWidget):
         )
         painter.fillPath(path, self.BG_COLOR)
 
-        # Centred bold text
+        # "Sleep in" label — upper quarter
+        label_rect = rect.adjusted(0, 6, 0, -rect.height() // 2)
+        painter.setFont(self._label_font)
+        painter.setPen(QPen(self.LABEL_COLOR))
+        painter.drawText(label_rect, Qt.AlignHCenter | Qt.AlignVCenter, self.LABEL_TEXT)
+
+        # Countdown — lower portion
+        time_rect = rect.adjusted(0, rect.height() // 3, 0, 0)
         painter.setFont(self._font)
         painter.setPen(QPen(self._current_color))
-        painter.drawText(rect, Qt.AlignCenter, self._display_text)
+        painter.drawText(
+            time_rect, Qt.AlignHCenter | Qt.AlignVCenter, self._display_text
+        )
+
         painter.end()
 
     # ------------------------------------------------------------------
