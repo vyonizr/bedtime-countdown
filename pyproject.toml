@@ -7,4 +7,5 @@ requires-python = ">=3.11"
 dependencies = [
     "PyQt5>=5.15",
     "pyinstaller>=6.0",
+    "bandit>=1.7",
 ]

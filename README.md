@@ -10,7 +10,7 @@ A minimal, always-on-top desktop widget that shows you how much time you have le
 
 ## What it does
 
-A small, translucent overlay sits quietly in the **bottom-right corner** of your screen and counts down to your configured bedtime in `h:mm` format.
+A small, translucent overlay sits quietly in the **bottom-right corner** of your screen. It shows a **"Sleep in"** label above a live countdown to your configured bedtime.
 
 | State | Colour | Meaning |
 |---|---|---|
@@ -42,6 +42,7 @@ The counter **resets automatically** at midnight — no restart needed.
 | Python | 3.11 or higher |
 | PyQt5 | 5.15 or higher |
 | PyInstaller | 6.0 or higher (for building `.exe`) |
+| Bandit | 1.7 or higher (for security audit) |
 
 ---
 
@@ -135,7 +136,8 @@ The app will automatically detect and use it.
 ```
 bedtime-countdown/
 ├── main.py                     # All application code
-├── requirements.txt            # PyQt5 + PyInstaller dependencies
+├── audit.py                    # Static security audit script
+├── requirements.txt            # PyQt5 + PyInstaller + Bandit dependencies
 ├── pyproject.toml              # Project metadata
 ├── installing-deps-with-uv.md  # Guide for using uv
 └── .python-version             # Pinned Python version (3.11)
@@ -154,6 +156,24 @@ The app is built with **PyQt5** and has three main classes:
 | `BedtimeApp` | Wires together the tray icon, widget, and settings |
 
 Every second, a `QTimer` fires and recalculates the remaining time by comparing `datetime.now()` to a `datetime` built from today's date and the stored bedtime. Once past midnight, the target rolls forward to the next day automatically.
+
+---
+
+## Security audit
+
+`audit.py` statically analyses `main.py` without executing it, using Python's `ast` module. It checks for:
+
+- Unexpected imports or third-party packages
+- Network calls (none expected)
+- `eval` / `exec` / dynamic code execution
+- Subprocess usage (only `pythonw.exe` re-spawn, same script)
+- Registry scope (only `HKCU\...\CurrentVersion\Run`, on user request)
+- Suspicious string literals (URLs, IPs, encoded blobs)
+
+```bash
+python audit.py           # AST audit only
+python audit.py --bandit  # AST audit + bandit scan
+```
 
 ---
 
