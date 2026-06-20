@@ -1,5 +1,9 @@
 # 🌙 Bedtime Countdown
 
+<p align="center">
+  <img src="https://res.cloudinary.com/vyonizr/image/upload/v1781928995/bedtime-countdown_x6pu92.png" alt="Bedtime Countdown" />
+</p>
+
 A minimal, always-on-top desktop widget that shows you how much time you have left before your target bedtime — so you stop losing track of the hour.
 
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
